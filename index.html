@@ -107,6 +107,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);font-famil
 }
 
 </style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
 <div id="cc"></div><div id="vig"></div>
@@ -196,6 +197,8 @@ let G={locked:0,over:1,started:0},keys={},nolock=0,sens=.002,eb=[],last=performa
 $('sens').oninput=e=>sens=+e.target.value;
 document.addEventListener('contextmenu',e=>e.preventDefault());
 function start(){
+ if(!supabaseClient){alert('공유 랭킹 서버 설정이 아직 완료되지 않았어요. 관리자에게 Supabase 설정을 요청해 주세요.');return}
+ if(!currentUser){alert('공동 랭킹에 기록하려면 먼저 Google 로그인을 해 주세요.');loginGoogle();return}
  {const ni=$('pname');if(ni){pName=ni.value.replace(/[<>&"'`\\]/g,'').trim().slice(0,12);if(!pName){ni.focus();ni.placeholder='이름을 먼저 입력해 주세요';return}}}usedQ=[];bots.forEach(b=>botG.remove(b.g));eb.forEach(b=>scene.remove(b.m));eb=[];smokes.forEach(s=>scene.remove(s.m));smokes.length=0;
  bots=SP.map((p,i)=>mkBot(i,p));Object.assign(P,{x:0,y:1.6,z:14,vx:0,vy:0,vz:0,pitch:0,yaw:0,gr:1});
  G={locked:G.locked,over:0,started:1,t:90,hp:100,armor:50,slot:1,ads:0,fov:75,lastShot:0,st:{s:0,h:0,hs:0},rec:0,kk:0,acc:0,dmg:0,kills:[],sk:{Q:{cd:0,max:6},E:{cd:0,max:8}},vb:new THREE.Vector3(...BASE[1])};
@@ -205,7 +208,7 @@ function start(){
   else if(R.domElement.requestPointerLock){R.domElement.requestPointerLock();}
 }
 function card(h,sub,extra,btn,cls){$('card').innerHTML=`<h1 class="${cls||''}">${h}</h1><p>${sub}</p>${extra||''}<button class="btn" id="go">${btn}</button>`;$('blk').style.display='flex';$('go').onclick=()=>{if(!ac)ac=new(window.AudioContext||window.webkitAudioContext)();if(G.started&&!G.over){R.domElement.requestPointerLock&&R.domElement.requestPointerLock()}else start()}}
-let pName='';const NI=()=>`<input id="pname" type="text" maxlength="12" autocomplete="off" placeholder="이름을 입력하세요 (최대 12자)" value="${pName}" onkeydown="if(event.key==='Enter')document.getElementById('go').click()"><div style="height:14px"></div>`;
+let pName='';
 const KG='<div class="kg"><div><span>WASD</span> 이동 (Shift 걷기)</div><div><span>Space</span> 점프</div><div><span>좌클릭</span> 발사 (에너지 무한)</div><div><span>우클릭</span> 정조준 (누르는 동안)</div><div><span>1 / 2 / 3</span> 무기 교체</div><div><span>Q</span> 연막 (위협의 시야 차단)</div><div><span>E</span> 대시</div></div>';
 card('디지털 윤리를<br>무찔러라!','제한 시간 1분 30초. 쓰러지지 않고 디지털 위협 8개를 차단하면 임무 완료입니다. 노란 코어(약점)를 맞히면 한 방에 차단돼요. 임무가 끝나면 윤리 퀴즈가 1문제 나옵니다.'+(touchMode?'<br><b style="color:#17e6a2">모바일: 화면을 드래그해 시야를 움직이고 화면 버튼으로 조작하세요.</b>':''),NI()+KG,'임무 시작');
 const ETHICS_QUIZZES=[
@@ -220,30 +223,22 @@ const ETHICS_QUIZZES=[
  {topic:'비판적인 태도',q:'광고성 게시물에서 제품이 무조건 효과가 있다고 주장한다. 가장 비판적인 정보 이용 방법은?',a:['광고 문구만 보고 믿는다','댓글 수가 많으면 사실이라고 판단한다','근거와 출처를 살펴보고 다른 정보와 비교한다','유명인이 공유했으니 무조건 믿는다'],c:2,why:'주장의 근거와 출처를 확인하고 여러 자료를 비교해야 정보를 비판적으로 판단할 수 있습니다.'},
  {topic:'불법콘텐츠 생산',q:'불법 촬영물이나 타인의 권리를 침해하는 콘텐츠를 만들어 달라는 부탁을 받았다. 어떻게 해야 할까?',a:['조회 수를 위해 만든다','요청을 거절하고 제작·유포하지 않는다','이름만 바꿔서 제작한다','비공개 계정에만 올린다'],c:1,why:'타인의 권리를 침해하거나 불법인 콘텐츠는 제작하거나 유포하지 않아야 합니다.'}
 ];
-let myRes=null;const LK='ethicsFpsRank2';
+// Shared leaderboard: Supabase + Google OAuth. Add the project's public URL and anon key below.
+const SUPABASE_URL='YOUR_SUPABASE_PROJECT_URL';
+const SUPABASE_ANON_KEY='YOUR_SUPABASE_ANON_KEY';
+let supabaseClient=null,currentUser=null,authSubscription=null,myRes=null;
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const cmp=(a,b)=>a.time-b.time||b.q-a.q||a.at-b.at;
-function locRead(){try{return JSON.parse(localStorage.getItem(LK)||'[]')}catch(e){return[]}}
-function saveScore(win,q){
- myRes=null;if(!win)return;
- const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6),rec={name:pName||'익명',time:Math.round((90-G.t)*100)/100,q:q?1:0,at:Date.now()};
- myRes={id,rec,p:(async()=>{
-  try{const db=await claude.use('db');if(!db)throw 0;await db.collection('scores').doc(id).set(rec);return'server'}
-  catch(e){try{const a=locRead();a.push({...rec,id});a.sort(cmp);localStorage.setItem(LK,JSON.stringify(a.slice(0,500)))}catch(e2){}return'local'}
- })()};
-}
-async function showRank(){
- const el=$('rk');if(!el)return;let mode=myRes?await myRes.p:'server',rows=[];
- try{if(mode==='server'){const db=await claude.use('db');if(!db)throw 0;const q=await db.collection('scores').orderBy('time','asc').limit(1000).get();rows=q.docs.map(d=>({...d.data(),id:d.id}))}else rows=locRead()}catch(e){mode='local';rows=locRead()}
- rows=rows.filter(x=>typeof x.time==='number');
- if(myRes&&!rows.some(x=>x.id===myRes.id))rows.push({...myRes.rec,id:myRes.id});
- rows.sort(cmp);const me=myRes?rows.findIndex(x=>x.id===myRes.id):-1;
- let h=myRes?`<div style="font-size:20px;font-weight:900;color:var(--grn);text-align:center;margin-bottom:8px">${esc(myRes.rec.name)}님 ${me+1}등 · ${myRes.rec.time.toFixed(2)}초</div>`:'<p style="text-align:center;margin:0 0 8px">임무를 완료해야 순위에 기록돼요. 다시 도전해 보세요!</p>';
- h+='<div id="rlist" style="max-height:34vh;overflow-y:auto;border:1px solid rgba(255,255,255,.12);border-radius:4px;padding:4px 0">'+(rows.length?rows.map((x,i)=>`<div ${i===me?'data-me="1" ':''}style="display:flex;justify-content:space-between;gap:12px;padding:5px 12px;${i===me?'background:rgba(23,230,162,.18);':''}"><span>${i+1}등 ${esc(x.name)}</span><b>${Number(x.time).toFixed(2)}초${x.q?' ✔':''}</b></div>`).join(''):'<div style="padding:8px 12px;color:var(--mute)">아직 기록이 없어요.</div>')+'</div>';
- h+='<p style="font-size:12px;margin:6px 0 0;text-align:center">빠른 순 · 같은 시간이면 퀴즈 정답(✔) 우선 · 그래도 같으면 먼저 한 순서</p>';
- if(mode==='local')h+='<p style="font-size:12px;margin:4px 0 0;text-align:center">서버에 저장할 수 없어 이 기기에만 기록했어요.</p>';
- el.innerHTML=h;const m=el.querySelector('[data-me]');if(m)m.scrollIntoView({block:'nearest'});
-}
+const cmp=(a,b)=>Number(a.time)-Number(b.time)||Number(b.q)-Number(a.q)||Date.parse(a.created_at||0)-Date.parse(b.created_at||0);
+function authMarkup(){return `<div id="authBox" style="margin:0 0 14px;padding:12px;background:rgba(23,230,162,.08);border:1px solid rgba(23,230,162,.4);border-radius:4px"><div id="authStatus" style="font-size:13px;margin-bottom:8px;color:var(--ink)">Google 로그인 상태 확인 중…</div><button type="button" id="authBtn" class="btn" style="font-size:14px;padding:9px 16px">Google 로그인</button></div>`}
+function updateAuthUI(){const status=$('authStatus'),btn=$('authBtn');if(!status||!btn)return;if(!supabaseClient){status.textContent='공동 랭킹 서버 설정 대기 중';btn.textContent='로그인 준비 중';btn.disabled=true;return}btn.disabled=false;if(currentUser){status.textContent=`Google 로그인됨: ${currentUser.email||'계정 연결됨'}`;btn.textContent='로그아웃'}else{status.textContent='공동 랭킹에 참여하려면 Google 로그인이 필요해요.';btn.textContent='Google로 로그인'}}
+function bindAuthUI(){const btn=$('authBtn');if(btn){btn.onclick=()=>currentUser?logoutGoogle():loginGoogle();updateAuthUI()}}
+async function loginGoogle(){if(!supabaseClient){alert('아직 공동 랭킹 서버 설정이 완료되지 않았어요.');return}const {error}=await supabaseClient.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.href}});if(error)alert('Google 로그인에 실패했어요: '+error.message)}
+async function logoutGoogle(){if(!supabaseClient)return;const {error}=await supabaseClient.auth.signOut();if(error)alert('로그아웃에 실패했어요: '+error.message);else{currentUser=null;updateAuthUI()}}
+async function initSharedRank(){if(!window.supabase||SUPABASE_URL.startsWith('YOUR_')||SUPABASE_ANON_KEY.startsWith('YOUR_')){updateAuthUI();return}try{supabaseClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);const {data,error}=await supabaseClient.auth.getSession();if(error)throw error;currentUser=data.session?.user||null;supabaseClient.auth.onAuthStateChange((_event,session)=>{currentUser=session?.user||null;updateAuthUI()});updateAuthUI()}catch(e){console.error(e);supabaseClient=null;updateAuthUI()}}
+function NI(){return authMarkup()+`<input id="pname" type="text" maxlength="12" autocomplete="off" placeholder="랭킹에 표시할 이름 (최대 12자)" value="${pName}" onkeydown="if(event.key==='Enter')document.getElementById('go').click()"><div style="height:14px"></div>`}
+const LK='ethicsFpsRank2';
+function saveScore(win,q){myRes=null;if(!win)return;if(!currentUser||!supabaseClient)return;const rec={name:pName||'익명',time:Math.round((90-G.t)*100)/100,q:q?1:0,created_at:new Date().toISOString()};myRes={id:null,rec,p:(async()=>{const {data,error}=await supabaseClient.from('scores').insert({user_id:currentUser.id,name:rec.name,time:rec.time,q:rec.q}).select('id').single();if(error){console.error(error);return'error'}myRes.id=data.id;return'server'})()}}
+async function showRank(){const el=$('rk');if(!el)return;let rows=[],mode='server';if(!supabaseClient){mode='setup'}else{try{if(myRes){const saved=await myRes.p;if(saved==='error')mode='error'}const {data,error}=await supabaseClient.from('scores').select('id,user_id,name,time,q,created_at').order('time',{ascending:true}).order('q',{ascending:false}).order('created_at',{ascending:true}).limit(100);if(error)throw error;rows=data||[]}catch(e){console.error(e);mode='error'}}rows=rows.filter(x=>typeof Number(x.time)==='number'&&Number.isFinite(Number(x.time)));rows.sort(cmp);const me=myRes?.id?rows.findIndex(x=>String(x.id)===String(myRes.id)):-1;let h=myRes&&me>=0?`<div style="font-size:20px;font-weight:900;color:var(--grn);text-align:center;margin-bottom:8px">${esc(myRes.rec.name)}님 ${me+1}등 · ${myRes.rec.time.toFixed(2)}초</div>`:'<p style="text-align:center;margin:0 0 8px">임무를 완료하면 공동 순위에 기록돼요.</p>';h+='<div id="rlist" style="max-height:34vh;overflow-y:auto;border:1px solid rgba(255,255,255,.12);border-radius:4px;padding:4px 0">'+(rows.length?rows.map((x,i)=>`<div ${String(x.id)===String(myRes?.id)?'data-me="1" ':''}style="display:flex;justify-content:space-between;gap:12px;padding:5px 12px;${String(x.id)===String(myRes?.id)?'background:rgba(23,230,162,.18);':''}"><span>${i+1}등 ${esc(x.name)}</span><b>${Number(x.time).toFixed(2)}초${Number(x.q)?' ✔':''}</b></div>`).join(''):'<div style="padding:8px 12px;color:var(--mute)">아직 기록이 없어요.</div>')+'</div><p style="font-size:12px;margin:6px 0 0;text-align:center">빠른 순 · 같은 시간이면 퀴즈 정답(✔) 우선</p>';if(mode==='setup')h+='<p style="font-size:12px;color:#ffb84d;text-align:center;margin-top:8px">공동 랭킹 서버 설정이 필요해요.</p>';if(mode==='error')h+='<p style="font-size:12px;color:#ffb84d;text-align:center;margin-top:8px">랭킹을 불러오거나 저장하지 못했어요. 잠시 후 다시 확인해 주세요.</p>';el.innerHTML=h;const m=el.querySelector('[data-me]');if(m)m.scrollIntoView({block:'nearest'})}
 let usedQ=[];
 function pickQ(){let p=ETHICS_QUIZZES.filter(x=>!usedQ.includes(x));if(!p.length){usedQ=[];p=ETHICS_QUIZZES}const q=p[Math.floor(Math.random()*p.length)];usedQ.push(q);const o=q.a.map((v,i)=>[v,i==q.c]).sort(()=>Math.random()-.5);return{...q,a:o.map(x=>x[0]),c:o.findIndex(x=>x[1])}}
 function resumeG(){G.quiz=0;last=performance.now();if(touchMode||!R.domElement.requestPointerLock){G.locked=1;$('blk').style.display='none'}else R.domElement.requestPointerLock()}
@@ -412,6 +407,7 @@ function update(dt){
 }
 function loop(now){requestAnimationFrame(loop);const dt=Math.min((now-last)/1000,.1);last=now;if(G.locked&&!G.over){update(dt);hudU()}R.render(scene,cam)}
 cam.position.set(P.x,P.y,P.z);requestAnimationFrame(loop);
+initSharedRank();bindAuthUI();
 </script>
 </body>
 </html>
